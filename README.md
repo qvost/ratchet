@@ -36,6 +36,8 @@ Use `--json` to capture the input, discarded keys and resulting object. The comm
 
 Use `--rollback none` to permit a forward-only plan. The report still identifies the first stage where rollback can fail. Stage 0 is the original deployment. A single incompatible record suffices, even after the process that wrote it rolls back.
 
+The JSON `counterexample` minimizes the number of process changes and data operations in the failing phase. An initial retained record costs zero steps. For upgrade failures the search covers all dependency-respecting orders. For rollback failures it covers reversals from any forward-safe prefix. This can give a shorter example than the `rollback_boundary.witness` for the specific plan shown.
+
 `bounded_safe` covers the declared writer domains, retained records and codec behavior only. Ratchet stops with `inconclusive` if it would exceed `--max-records` (4096), `--max-stages` (20000), 10 million record checks or a 16 MiB compiled data budget. It does not model field meaning, business edits, in-flight requests, joins, deletion or expiry.
 
 The [manifest](examples/telemetry.json) describes two codecs for flat JSON records. A field can be a string, signed 64-bit integer or boolean. `accept` restricts its values. Readers require every field unless marked `optional`. Unknown keys can cause rejection, disappear on rewrite or pass through unchanged. Set `default` on an optional field to fill it on rewrite. Fresh records use the values in `emit` or, if absent, `accept`. Set `write` to `always`, `maybe` or `never` to control whether fresh records include the field.

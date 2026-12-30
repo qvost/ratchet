@@ -186,6 +186,7 @@ impl Simulation<'_> {
             .enumerate()
             .filter_map(|(id, h)| h.as_ref().map(|h| Reverse((h.operations.len(), id))))
             .collect();
+        let mut failure = None;
         while let Some(Reverse((length, id))) = queue.pop() {
             let history = Rc::clone(state.histories[id].as_ref().unwrap());
             if length != history.operations.len() {
@@ -200,7 +201,11 @@ impl Simulation<'_> {
                 }
                 match &self.corpus.rewrites[a.codec as usize][id] {
                     Err(Fault::FieldLoss { .. }) if a.action == Access::Read => (),
-                    Err(fault) => return Ok(Some(state.witness(self, id, a, fault))),
+                    // The first fault is shortest at this stage. Other operations
+                    // are optional, so finish the closure to minimize across stages.
+                    Err(fault) => {
+                        failure.get_or_insert_with(|| state.witness(self, id, a, fault));
+                    }
                     Ok(next)
                         if a.action == Access::Rewrite
                             && state.histories[*next]
@@ -216,6 +221,6 @@ impl Simulation<'_> {
                 }
             }
         }
-        Ok(None)
+        Ok(failure)
     }
 }

@@ -56,13 +56,64 @@ struct Search<'a> {
 impl Search<'_> {
     fn rollback(&mut self, state: &State) -> Result<Option<Witness>> {
         let mut reverse = state.clone();
+        let mut best: Option<Witness> = None;
         for &index in self.order.iter().rev() {
+            if best
+                .as_ref()
+                .is_some_and(|w| w.length <= reverse.changes.len() + 2)
+            {
+                break;
+            }
             reverse.change(self.sim.spec, index, Version::Old);
             if let Some(fault) = self.sim.explore(&mut reverse)? {
-                return Ok(Some(fault));
+                Witness::keep_shortest(&mut best, fault);
             }
         }
-        Ok(None)
+        Ok(best)
+    }
+
+    fn enabled(&self, state: &State, index: usize) -> bool {
+        state.installed & (1 << index) == 0 && self.prerequisites[index] & !state.installed == 0
+    }
+
+    /// A later failure can use fewer data operations than the first blocked
+    /// stage. Explore only prefixes that could beat the current witness.
+    fn minimize(&mut self, state: &State, rollback: bool, best: &mut Witness) -> Result<()> {
+        // Count the next deployment, the final operation and, for rollback,
+        // at least one reversal. Without seeds there must also be a write.
+        let lower = state.changes.len()
+            + 2
+            + usize::from(rollback)
+            + usize::from(self.sim.spec.retained.is_empty());
+        for i in 0..self.prerequisites.len() {
+            if lower >= best.length {
+                break;
+            }
+            if !self.enabled(state, i) {
+                continue;
+            }
+            let mut next = state.clone();
+            next.change(self.sim.spec, i, Version::New);
+            let forward_fault = self.sim.explore(&mut next)?;
+            // A rollback diagnosis must come from a forward-safe prefix.
+            if rollback && forward_fault.is_some() {
+                continue;
+            }
+            self.order.push(i);
+            let candidate = if rollback {
+                self.rollback(&next)?
+            } else {
+                forward_fault
+            };
+            if let Some(witness) = candidate
+                && witness.length < best.length
+            {
+                *best = witness;
+            }
+            self.minimize(&next, rollback, best)?;
+            self.order.pop();
+        }
+        Ok(())
     }
 
     /// A failed rollback also rules out all extensions of this prefix.
@@ -81,7 +132,7 @@ impl Search<'_> {
             }));
         }
         for i in 0..self.prerequisites.len() {
-            if state.installed & (1 << i) != 0 || self.prerequisites[i] & !state.installed != 0 {
+            if !self.enabled(state, i) {
                 continue;
             }
             let mut next = state.clone();
@@ -170,7 +221,7 @@ pub fn check(
             // Separate forward-only feasibility from a failed rollback guarantee.
             forward_plan = search.visit(&state, false, None)?;
             if forward_plan.is_none() {
-                counterexample = search.blocked;
+                counterexample = search.blocked.take();
                 failure_phase = Some("upgrade");
             } else if target == Target::Old {
                 failure_phase = Some("rollback");
@@ -178,6 +229,9 @@ pub fn check(
                     .as_ref()
                     .and_then(|plan| plan.rollback_boundary.as_ref())
                     .map(|b| b.witness.clone());
+            }
+            if let Some(best) = counterexample.as_mut() {
+                search.minimize(&state, failure_phase == Some("rollback"), best)?;
             }
         }
     }

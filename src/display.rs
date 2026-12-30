@@ -86,6 +86,16 @@ pub fn report(spec: &Manifest, report: &Report) -> String {
             )
             .unwrap();
             trace(&mut text, spec, &b.witness);
+            if let Some(witness) = &report.counterexample
+                && witness.length < b.witness.length
+            {
+                writeln!(
+                    text,
+                    "\nShortest failing rollback across forward-safe prefixes"
+                )
+                .unwrap();
+                trace(&mut text, spec, witness);
+            }
         } else {
             writeln!(text, "Rollback in reverse order at any stage.").unwrap();
         }

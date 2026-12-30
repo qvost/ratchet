@@ -153,6 +153,22 @@ fn rollback_can_fail_only_during_a_mixed_stage_on_the_way_back() {
 }
 
 #[test]
+fn shortest_rollback_can_differ_from_the_first_forward_plan() {
+    let mut spec = example("telemetry");
+    spec["processes"].as_array_mut().unwrap().rotate_right(1);
+    let report = check(&spec, &[], 1);
+    assert_eq!(
+        report["forward_plan"]["rollback_boundary"]["witness"]["length"],
+        7
+    );
+    assert_eq!(report["counterexample"]["length"], 6);
+    assert_eq!(
+        report["counterexample"]["changes"][0]["process"],
+        "compactor"
+    );
+}
+
+#[test]
 fn bounds_never_turn_partial_exploration_into_success() {
     for flag in ["--max-records", "--max-stages"] {
         let report = check(&example("safe"), &[flag, "2"], 3);

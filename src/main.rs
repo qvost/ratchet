@@ -5,6 +5,8 @@ mod error;
 mod generate;
 mod input;
 mod model;
+#[cfg(test)]
+mod oracle;
 mod planner;
 mod simulation;
 
