@@ -85,6 +85,12 @@ pub fn report(spec: &Manifest, report: &Report) -> String {
                 b.first_unsafe_stage, b.last_safe_stage
             )
             .unwrap();
+            writeln!(
+                text,
+                "Records at risk on rollback: {} of {} distinct reachable records.",
+                b.records_at_risk, b.reachable_records
+            )
+            .unwrap();
             trace(&mut text, spec, &b.witness);
             if let Some(witness) = &report.counterexample
                 && witness.length < b.witness.length

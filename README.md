@@ -36,6 +36,8 @@ Use `--json` to capture the input, discarded keys and resulting object. The comm
 
 Use `--rollback none` to permit a forward-only plan. The report still identifies the first stage where rollback can fail. Stage 0 is the original deployment. A single incompatible record suffices, even after the process that wrote it rolls back.
 
+At that boundary, `records_at_risk` counts distinct reachable records that can cause a decode failure or lose fields at any reverse stage, including after another rewrite. The telemetry example has one risky record out of three. These are model variants. Actual traffic frequencies and the number of stored rows are unknown.
+
 The JSON `counterexample` minimizes the number of process changes and data operations in the failing phase. An initial retained record costs zero steps. For upgrade failures the search covers all dependency-respecting orders. For rollback failures it covers reversals from any forward-safe prefix. This can give a shorter example than the `rollback_boundary.witness` for the specific plan shown.
 
 To replay a saved failure, run these commands from the checkout after building. The first command exits with 1 for this example.

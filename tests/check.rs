@@ -97,6 +97,8 @@ fn rollback_replays_the_first_irreversible_write_even_after_the_writer_is_gone()
     assert_eq!(plan["stages"][0]["process"], "compactor");
     assert_eq!(plan["stages"][2]["rollback_safe"], false);
     assert_eq!(plan["rollback_boundary"]["last_safe_stage"], 1);
+    assert_eq!(plan["rollback_boundary"]["records_at_risk"], 1);
+    assert_eq!(plan["rollback_boundary"]["reachable_records"], 3);
     assert_eq!(plan["rollback_boundary"]["writes_to_failure"], 1);
     let witness = &report["counterexample"];
     assert_eq!(witness["length"], 6);
@@ -107,6 +109,18 @@ fn rollback_replays_the_first_irreversible_write_even_after_the_writer_is_gone()
     let forward = check(&spec, &["--rollback", "none"], 0);
     assert_eq!(forward["forward_plan"], *plan);
     assert_eq!(forward["target"], "none");
+}
+
+#[test]
+fn exposure_deduplicates_writes_and_ignores_absent_optional_fields() {
+    let mut spec = example("telemetry");
+    for field in ["battery", "wakeups"] {
+        spec["new"]["fields"][field]["write"] = json!("maybe");
+    }
+    let report = check(&spec, &[], 1);
+    let boundary = &report["forward_plan"]["rollback_boundary"];
+    assert_eq!(boundary["reachable_records"], 5);
+    assert_eq!(boundary["records_at_risk"], 3);
 }
 
 #[test]
@@ -189,6 +203,9 @@ fn rollback_can_fail_only_during_a_mixed_stage_on_the_way_back() {
     assert_eq!(report["failure_phase"], "rollback");
     assert_eq!(witness["operations"][1]["codec"], "old");
     assert_eq!(witness["operations"][1]["output"]["flag"], 2);
+    let boundary = &report["forward_plan"]["rollback_boundary"];
+    assert_eq!(boundary["records_at_risk"], 6);
+    assert_eq!(boundary["reachable_records"], 8);
     assert_eq!(witness["operations"][2]["codec"], "new");
     // A different order leaves no new reader when the old compactor returns.
     spec["processes"][1]["after"] = json!([]);

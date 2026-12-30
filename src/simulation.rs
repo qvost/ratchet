@@ -159,7 +159,68 @@ pub struct Simulation<'a> {
     pub checks: usize,
 }
 
-impl Simulation<'_> {
+enum Effect<'a> {
+    Unchanged,
+    Rewritten(Id),
+    Failure(&'a Fault),
+}
+
+impl<'a> Simulation<'a> {
+    fn effect(&mut self, actor: Actor, id: Id) -> Result<Effect<'a>> {
+        self.checks += 1;
+        if self.checks > 10_000_000 {
+            return Err(Problem::inconclusive(
+                "exceeded 10 million record checks, narrow the writer domains or process order",
+            ));
+        }
+        Ok(match &self.corpus.rewrites[actor.codec as usize][id] {
+            Err(Fault::FieldLoss { .. }) if actor.action == Access::Read => Effect::Unchanged,
+            Err(fault) => Effect::Failure(fault),
+            Ok(next) if actor.action == Access::Rewrite && *next != id => Effect::Rewritten(*next),
+            Ok(_) => Effect::Unchanged,
+        })
+    }
+
+    /// Work backward from the end of a rollback. For each reverse stage,
+    /// a row is at risk if it can fail here, survive to a later failure,
+    /// or be rewritten into a row already marked at risk. Fresh writes do
+    /// not depend on the starting record and cannot implicate that record.
+    pub fn at_risk(&mut self, state: &State, order: &[usize]) -> Result<usize> {
+        let mut bad = vec![false; self.corpus.records.len()];
+        let mut cursor = State::initial(self.corpus);
+        for &index in order {
+            let mut predecessors = vec![Vec::new(); bad.len()];
+            for actor in cursor
+                .actors(self.spec)
+                .into_iter()
+                .filter(|a| a.action != Access::Write)
+            {
+                for (id, risky) in bad.iter_mut().enumerate() {
+                    match self.effect(actor, id)? {
+                        Effect::Failure(_) => *risky = true,
+                        Effect::Rewritten(next) => predecessors[next].push(id),
+                        Effect::Unchanged => (),
+                    }
+                }
+            }
+            let mut pending: Vec<_> = (0..bad.len()).filter(|&id| bad[id]).collect();
+            while let Some(id) = pending.pop() {
+                for &source in &predecessors[id] {
+                    if !bad[source] {
+                        bad[source] = true;
+                        pending.push(source);
+                    }
+                }
+            }
+            cursor.change(self.spec, index, Version::New);
+        }
+        Ok(bad
+            .into_iter()
+            .zip(&state.histories)
+            .filter(|(risky, path)| *risky && path.is_some())
+            .count())
+    }
+
     /// Explore a stage to a fixed point. A write starts a new history, a
     /// rewrite extends one, and doing nothing keeps every previous history.
     pub fn explore(&mut self, state: &mut State) -> Result<Option<Witness>> {
@@ -196,31 +257,23 @@ impl Simulation<'_> {
                 continue;
             }
             for &a in actors.iter().filter(|a| a.action != Access::Write) {
-                self.checks += 1;
-                if self.checks > 10_000_000 {
-                    return Err(Problem::inconclusive(
-                        "exceeded 10 million record checks, narrow the writer domains or process order",
-                    ));
-                }
-                match &self.corpus.rewrites[a.codec as usize][id] {
-                    Err(Fault::FieldLoss { .. }) if a.action == Access::Read => (),
+                match self.effect(a, id)? {
                     // The first fault is shortest at this stage. Other operations
                     // are optional, so finish the closure to minimize across stages.
-                    Err(fault) => {
+                    Effect::Failure(fault) => {
                         failure.get_or_insert_with(|| state.witness(self, id, a, fault));
                     }
-                    Ok(next)
-                        if a.action == Access::Rewrite
-                            && state.histories[*next]
-                                .as_ref()
-                                .is_none_or(|h| h.operations.len() > length + 1) =>
+                    Effect::Rewritten(next)
+                        if state.histories[next]
+                            .as_ref()
+                            .is_none_or(|h| h.operations.len() > length + 1) =>
                     {
                         let mut path = (*history).clone();
-                        path.operations.push((stage, a, *next));
-                        state.histories[*next] = Some(Rc::new(path));
-                        queue.push(Reverse((length + 1, *next)));
+                        path.operations.push((stage, a, next));
+                        state.histories[next] = Some(Rc::new(path));
+                        queue.push(Reverse((length + 1, next)));
                     }
-                    Ok(_) => (),
+                    _ => (),
                 }
             }
         }

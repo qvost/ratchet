@@ -22,6 +22,8 @@ pub struct Stage {
 pub struct Boundary {
     pub last_safe_stage: usize,
     pub first_unsafe_stage: usize,
+    pub records_at_risk: usize,
+    pub reachable_records: usize,
     pub writes_to_failure: usize,
     pub witness: Witness,
 }
@@ -153,6 +155,8 @@ impl Search<'_> {
                 crossed = Some(Boundary {
                     last_safe_stage: self.order.len() - 1,
                     first_unsafe_stage: self.order.len(),
+                    records_at_risk: self.sim.at_risk(&next, &self.order)?,
+                    reachable_records: next.count(),
                     writes_to_failure: witness
                         .operations
                         .iter()
