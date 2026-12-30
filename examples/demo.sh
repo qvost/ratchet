@@ -30,7 +30,8 @@ for codec in old new; do
 done
 printf '\nThe old writer discards two keys\n'
 expect_unsafe probe examples/telemetry.json examples/snapshot.json --codec old --json
-expect_unsafe check examples/telemetry.json
+expect_unsafe check examples/telemetry.json --json > "$work/failure.json"
+"$RATCHET_BIN" replay examples/telemetry.json "$work/failure.json"
 printf '\n'
 "$RATCHET_BIN" check examples/telemetry.json --rollback bridge
 "$RATCHET_BIN" generate examples/telemetry.json --out "$work/codecs"

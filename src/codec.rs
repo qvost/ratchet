@@ -1,10 +1,10 @@
 use crate::model::{Presence, Record, Schema, Unknown};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Fault {
-    Decode { field: String, reason: &'static str },
+    Decode { field: String, reason: String },
     FieldLoss { fields: Vec<String>, output: Record },
 }
 
@@ -35,7 +35,7 @@ impl Schema {
             };
             return Err(Fault::Decode {
                 field: name.clone(),
-                reason,
+                reason: reason.into(),
             });
         }
         if self.unknown == Unknown::Reject
@@ -43,7 +43,7 @@ impl Schema {
         {
             return Err(Fault::Decode {
                 field: key.clone(),
-                reason: "unknown field",
+                reason: "unknown field".into(),
             });
         }
         Ok(())

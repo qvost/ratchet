@@ -4,7 +4,7 @@ use crate::planner::{Report, Target};
 use crate::simulation::Witness;
 use std::fmt::Write;
 
-fn trace(text: &mut String, spec: &Manifest, witness: &Witness) {
+pub fn trace(text: &mut String, spec: &Manifest, witness: &Witness) {
     writeln!(text, "\nCounterexample ({} steps)", witness.length).unwrap();
     if let Some(index) = witness.retained_index {
         writeln!(

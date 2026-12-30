@@ -8,6 +8,7 @@ mod model;
 #[cfg(test)]
 mod oracle;
 mod planner;
+mod replay;
 mod simulation;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -40,6 +41,14 @@ enum Rollback {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Reproduce a failure saved by check --json without re-running the search.
+    Replay {
+        manifest: PathBuf,
+        report: PathBuf,
+        /// Use the rollback boundary of the displayed plan.
+        #[arg(long)]
+        boundary: bool,
+    },
     /// Generate an old-compatible adapter, two rollout manifests and codec tests.
     Generate {
         manifest: PathBuf,
@@ -76,6 +85,23 @@ enum Command {
 
 fn run(command: Command) -> Result<(u8, Value, String)> {
     match command {
+        Command::Replay {
+            manifest,
+            report,
+            boundary,
+        } => {
+            let spec: Manifest = input::load(&manifest)?;
+            spec.validate()?;
+            let (spec, witness) = replay::extract(spec, input::report(&report)?, boundary)?;
+            replay::verify(&spec, &witness)?;
+            let mut text = String::from("Reproduced the recorded failure");
+            display::trace(&mut text, &spec, &witness);
+            Ok((
+                0,
+                json!({"verdict":"reproduced","counterexample":witness}),
+                text.trim_end().to_owned(),
+            ))
+        }
         Command::Generate {
             manifest,
             out,
@@ -195,10 +221,10 @@ fn main() -> ExitCode {
             } else {
                 eprintln!("{verdict}: {message}");
             }
-            if matches!(verdict, "unsupported" | "inconclusive") {
-                3.into()
-            } else {
-                2.into()
+            match verdict {
+                "unsupported" | "inconclusive" => 3.into(),
+                "mismatch" => 1.into(),
+                _ => 2.into(),
             }
         }
     }

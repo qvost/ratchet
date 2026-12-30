@@ -38,6 +38,15 @@ Use `--rollback none` to permit a forward-only plan. The report still identifies
 
 The JSON `counterexample` minimizes the number of process changes and data operations in the failing phase. An initial retained record costs zero steps. For upgrade failures the search covers all dependency-respecting orders. For rollback failures it covers reversals from any forward-safe prefix. This can give a shorter example than the `rollback_boundary.witness` for the specific plan shown.
 
+To replay a saved failure, run these commands from the checkout after building. The first command exits with 1 for this example.
+
+```sh
+./target/debug/ratchet check examples/telemetry.json --json > target/failure.json
+./target/debug/ratchet replay examples/telemetry.json target/failure.json
+```
+
+`replay` checks the deployment order, operations, intermediate records and final fault directly. Use `--boundary` for the selected plan's rollback trace. Exit 0 means the failure reproduced, 1 means the final outcome changed and 2 means the trace is invalid or no longer executable. Run a fresh `check` to assess a fix.
+
 `bounded_safe` covers the declared writer domains, retained records and codec behavior only. Ratchet stops with `inconclusive` if it would exceed `--max-records` (4096), `--max-stages` (20000), 10 million record checks or a 16 MiB compiled data budget. It does not model field meaning, business edits, in-flight requests, joins, deletion or expiry.
 
 The [manifest](examples/telemetry.json) describes two codecs for flat JSON records. A field can be a string, signed 64-bit integer or boolean. `accept` restricts its values. Readers require every field unless marked `optional`. Unknown keys can cause rejection, disappear on rewrite or pass through unchanged. Set `default` on an optional field to fill it on rewrite. Fresh records use the values in `emit` or, if absent, `accept`. Set `write` to `always`, `maybe` or `never` to control whether fresh records include the field.

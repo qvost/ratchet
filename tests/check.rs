@@ -7,8 +7,13 @@ fn example(name: &str) -> Value {
 }
 
 fn check(spec: &Value, options: &[&str], code: i32) -> Value {
+    cli(spec, &["check", "-"], options, code)
+}
+
+fn cli(input: &Value, args: &[&str], options: &[&str], code: i32) -> Value {
     let mut child = Command::new(env!("CARGO_BIN_EXE_ratchet"))
-        .args(["check", "-", "--json"])
+        .args(args)
+        .arg("--json")
         .args(options)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -18,7 +23,7 @@ fn check(spec: &Value, options: &[&str], code: i32) -> Value {
         .stdin
         .take()
         .unwrap()
-        .write_all(spec.to_string().as_bytes())
+        .write_all(input.to_string().as_bytes())
         .unwrap();
     let result = child.wait_with_output().unwrap();
     assert_eq!(
@@ -28,6 +33,48 @@ fn check(spec: &Value, options: &[&str], code: i32) -> Value {
         String::from_utf8_lossy(&result.stdout)
     );
     serde_json::from_slice(&result.stdout).unwrap()
+}
+
+#[test]
+fn replay_validates_the_trace_against_the_manifest() {
+    let report = check(&example("telemetry"), &[], 1);
+    let args = &["replay", "examples/telemetry.json", "-"];
+    assert_eq!(cli(&report, args, &[], 0)["verdict"], "reproduced");
+    let forward = check(&example("telemetry"), &["--rollback", "none"], 0);
+    assert_eq!(
+        cli(&forward, args, &["--boundary"], 0)["verdict"],
+        "reproduced"
+    );
+    for (path, changed) in [
+        ("/counterexample/operations/0/output/battery", json!(0)),
+        ("/counterexample/operations/1/stage", json!(1)),
+        ("/counterexample/operations/1/process", json!("dashboard")),
+        ("/counterexample/changes/2/process", json!("compactor")),
+        ("/counterexample/length", json!(3)),
+        ("/counterexample/input/wakeups", json!(10)),
+    ] {
+        let mut bad = report.clone();
+        *bad.pointer_mut(path).unwrap() = changed;
+        assert_eq!(cli(&bad, args, &[], 2)["verdict"], "invalid");
+    }
+    let mut changed = report;
+    changed["counterexample"]["fault"]["fields"] = json!(["battery"]);
+    assert_eq!(cli(&changed, args, &[], 1)["verdict"], "mismatch");
+}
+
+#[test]
+fn replay_selects_the_failing_wave_and_requires_a_failure() {
+    let report = check(&example("blocked"), &["--rollback", "bridge"], 1);
+    let result = cli(&report, &["replay", "examples/blocked.json", "-"], &[], 0);
+    assert_eq!(
+        result["counterexample"],
+        report["rollout"]["counterexample"]
+    );
+    let safe = check(&example("safe"), &[], 0);
+    assert_eq!(
+        cli(&safe, &["replay", "examples/safe.json", "-"], &[], 2)["verdict"],
+        "invalid"
+    );
 }
 
 #[test]

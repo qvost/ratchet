@@ -2,18 +2,20 @@ use crate::codec::Fault;
 use crate::corpus::{Corpus, Id};
 use crate::error::{Problem, Result};
 use crate::model::{Access, Manifest, Record, Version};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::rc::Rc;
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Change {
     pub process: String,
     pub to: Version,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Operation {
     /// Number of deployment changes completed before this operation.
     pub stage: usize,
@@ -24,7 +26,8 @@ pub struct Operation {
     pub output: Option<Record>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Witness {
     pub length: usize,
     pub changes: Vec<Change>,
