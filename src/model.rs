@@ -32,7 +32,7 @@ pub enum Presence {
     Never,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Field {
     #[serde(rename = "type")]
@@ -119,7 +119,7 @@ impl Field {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Unknown {
     Reject,
@@ -127,7 +127,7 @@ pub enum Unknown {
     Preserve,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Schema {
     pub label: String,
@@ -150,7 +150,7 @@ pub enum Access {
     Rewrite,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Process {
     pub name: String,
@@ -159,7 +159,7 @@ pub struct Process {
     pub after: Vec<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub format: i64,
@@ -185,6 +185,32 @@ fn identifier(s: &str) -> Result<()> {
 }
 
 impl Manifest {
+    /// Keep the old application's reader constraints and writer domain. Pass
+    /// unknown keys through unchanged when reserializing a retained record.
+    pub fn bridge(&self) -> Schema {
+        let mut codec = self.old.clone();
+        codec.label = ["bridge", "bridge.1", "bridge.2"]
+            .into_iter()
+            .find(|label| *label != self.old.label && *label != self.new.label)
+            .unwrap()
+            .into();
+        codec.unknown = Unknown::Preserve;
+        codec
+    }
+
+    pub fn waves(&self) -> (Self, Self) {
+        let bridge = self.bridge();
+        let prepare = Self {
+            new: bridge.clone(),
+            ..self.clone()
+        };
+        let rollout = Self {
+            old: bridge,
+            ..self.clone()
+        };
+        (prepare, rollout)
+    }
+
     pub fn schema(&self, version: Version) -> &Schema {
         match version {
             Version::Old => &self.old,

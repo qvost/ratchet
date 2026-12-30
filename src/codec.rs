@@ -1,4 +1,4 @@
-use crate::model::{Record, Schema, Unknown};
+use crate::model::{Presence, Record, Schema, Unknown};
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -18,6 +18,14 @@ impl std::fmt::Display for Fault {
 }
 
 impl Schema {
+    pub fn can_emit(&self, input: &Record) -> bool {
+        input.keys().all(|key| self.fields.contains_key(key))
+            && self.fields.iter().all(|(key, field)| match input.get(key) {
+                Some(value) => field.domain().contains(value),
+                None => field.write != Presence::Always,
+            })
+    }
+
     pub fn read(&self, input: &Record) -> Result<(), Fault> {
         for (name, field) in &self.fields {
             let reason = match input.get(name) {

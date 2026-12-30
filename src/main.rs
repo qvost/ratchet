@@ -2,14 +2,16 @@ mod codec;
 mod corpus;
 mod display;
 mod error;
+mod generate;
 mod input;
 mod model;
 mod planner;
 mod simulation;
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use error::{Problem, Result};
 use model::{Manifest, Record, Version};
+use planner::Target;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -24,14 +26,33 @@ struct Cli {
     command: Command,
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum Rollback {
+    /// Return to the original codec.
+    Old,
+    /// Prepare an adapter first, then roll back only to the adapter.
+    Bridge,
+    /// Report rollback hazards but require only a forward plan.
+    None,
+}
+
 #[derive(Subcommand)]
 enum Command {
+    /// Generate an old-compatible adapter, two rollout manifests and codec tests.
+    Generate {
+        manifest: PathBuf,
+        /// A new directory to create under an existing parent.
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long,default_value_t=4096,value_parser=clap::value_parser!(u32).range(1..=65536))]
+        max_records: u32,
+    },
     /// Find a staged upgrade and test rollback after each step.
     Check {
         manifest: PathBuf,
-        /// Require reverse-order rollback, or check only the forward rollout.
+        /// Choose a rollback target.
         #[arg(long, value_enum, default_value = "old")]
-        rollback: planner::Target,
+        rollback: Rollback,
         /// Maximum number of distinct records in the compiled model.
         #[arg(long,default_value_t=4096,value_parser=clap::value_parser!(u32).range(1..=65536))]
         max_records: u32,
@@ -53,6 +74,23 @@ enum Command {
 
 fn run(command: Command) -> Result<(u8, Value, String)> {
     match command {
+        Command::Generate {
+            manifest,
+            out,
+            max_records,
+        } => {
+            let spec: Manifest = input::load(&manifest)?;
+            spec.validate()?;
+            let cases = generate::generate(&spec, &out, max_records as usize)?;
+            Ok((
+                0,
+                json!({"verdict":"generated","cases":cases,"directory":out.display().to_string()}),
+                format!(
+                    "Generated {cases} cases in {}. Run test_codecs.py and check both manifests before deploying.",
+                    out.display()
+                ),
+            ))
+        }
         Command::Check {
             manifest,
             rollback,
@@ -61,8 +99,37 @@ fn run(command: Command) -> Result<(u8, Value, String)> {
         } => {
             let spec: Manifest = input::load(&manifest)?;
             spec.validate()?;
-            let result =
-                planner::check(&spec, rollback, max_records as usize, max_stages as usize)?;
+            let check = |spec: &Manifest, target| {
+                planner::check(spec, target, max_records as usize, max_stages as usize)
+            };
+            let target = match rollback {
+                Rollback::Old => Target::Old,
+                Rollback::None => Target::None,
+                Rollback::Bridge => {
+                    let (prepare, rollout) = spec.waves();
+                    let first = check(&prepare, Target::Old)?;
+                    let mut text =
+                        format!("Prepare the adapter\n{}", display::report(&prepare, &first));
+                    let second = if first.failure_phase.is_none() {
+                        let result = check(&rollout, Target::Old)?;
+                        text.push_str(&format!(
+                            "\n\nRoll out with rollback to {} only\n{}",
+                            rollout.old.label,
+                            display::report(&rollout, &result)
+                        ));
+                        Some(result)
+                    } else {
+                        None
+                    };
+                    let verdict = second.as_ref().unwrap_or(&first).verdict;
+                    return Ok((
+                        u8::from(verdict == "unsafe"),
+                        json!({"verdict":verdict,"target":"bridge","prepare":first,"rollout":second}),
+                        text,
+                    ));
+                }
+            };
+            let result = check(&spec, target)?;
             Ok((
                 u8::from(result.failure_phase.is_some()),
                 json!(result),

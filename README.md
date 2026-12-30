@@ -28,6 +28,24 @@ Use `--rollback none` to permit a forward-only plan. The report still identifies
 
 The [manifest](examples/telemetry.json) describes two codecs for flat JSON records. A field can be a string, signed 64-bit integer or boolean. `accept` restricts its values. Readers require every field unless marked `optional`. Unknown keys can cause rejection, disappear on rewrite or pass through unchanged. Set `default` on an optional field to fill it on rewrite. Fresh records use the values in `emit` or, if absent, `accept`. Set `write` to `always`, `maybe` or `never` to control whether fresh records include the field.
 
-Run `cargo test --locked` for the CLI checks.
+## Prepare a rollback adapter
+
+The adapter uses the old schema with `unknown: "preserve"`. It keeps the old type checks, allowed values, defaults and fresh writes. Check the two waves together, then generate standalone Python 3 serializers and tests in a new directory.
+
+```sh
+./target/debug/ratchet check examples/telemetry.json --rollback bridge
+./target/debug/ratchet generate examples/telemetry.json --out target/bridge
+python3 -B target/bridge/test_codecs.py
+./target/debug/ratchet check target/bridge/prepare.json
+./target/debug/ratchet check target/bridge/rollout.json
+```
+
+Complete preparation on **every process** before the second wave. During the second wave, roll back to the adapter only. The original compactor will still lose the new fields. The adapter does not widen allowed values, so the [jobs rollout](examples/blocked.json) still fails. Generation itself makes no safety claim.
+
+`adapter.py` exports `decode(codec, wire)`, `rewrite(codec, wire, changes=None)` and `write(codec, row)`. Use `old`, `bridge` or `new` as the codec. A rewrite accepts the original JSON string and an optional dictionary of known fields to update. Both serializers return JSON strings. Invalid inputs raise `ValueError`.
+
+`fixtures.jsonl` contains Rust predictions for each codec on the compiled records and additional test cases. Run `python3 -B target/bridge/test_codecs.py path/to/your_adapter.py` to compare a trusted module that implements the same functions. A passing suite means the codecs agree with the model, including any predicted field loss. Always run `check` as well. Generated files include the supplied schema and record data.
+
+Run `cargo test --locked` with Python 3 available for the CLI and codec checks.
 
 [MIT](LICENSE)

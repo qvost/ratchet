@@ -2,10 +2,9 @@ use crate::corpus::Corpus;
 use crate::error::Result;
 use crate::model::{Manifest, Version};
 use crate::simulation::{Simulation, State, Witness};
-use clap::ValueEnum;
 use serde::Serialize;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, ValueEnum)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Target {
     Old,
