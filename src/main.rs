@@ -1,7 +1,11 @@
 mod codec;
+mod corpus;
+mod display;
 mod error;
 mod input;
 mod model;
+mod planner;
+mod simulation;
 
 use clap::{Parser, Subcommand};
 use error::{Problem, Result};
@@ -22,6 +26,19 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Find a staged upgrade and test rollback after each step.
+    Check {
+        manifest: PathBuf,
+        /// Require reverse-order rollback, or check only the forward rollout.
+        #[arg(long, value_enum, default_value = "old")]
+        rollback: planner::Target,
+        /// Maximum number of distinct records in the compiled model.
+        #[arg(long,default_value_t=4096,value_parser=clap::value_parser!(u32).range(1..=65536))]
+        max_records: u32,
+        /// Maximum number of forward and reverse stage evaluations.
+        #[arg(long,default_value_t=20000,value_parser=clap::value_parser!(u32).range(1..=1000000))]
+        max_stages: u32,
+    },
     /// Decode and rewrite one record. Use - for stdin.
     Probe {
         manifest: PathBuf,
@@ -36,6 +53,22 @@ enum Command {
 
 fn run(command: Command) -> Result<(u8, Value, String)> {
     match command {
+        Command::Check {
+            manifest,
+            rollback,
+            max_records,
+            max_stages,
+        } => {
+            let spec: Manifest = input::load(&manifest)?;
+            spec.validate()?;
+            let result =
+                planner::check(&spec, rollback, max_records as usize, max_stages as usize)?;
+            Ok((
+                u8::from(result.failure_phase.is_some()),
+                json!(result),
+                display::report(&spec, &result),
+            ))
+        }
         Command::Probe {
             manifest,
             record,
@@ -93,7 +126,7 @@ fn main() -> ExitCode {
             } else {
                 eprintln!("{verdict}: {message}");
             }
-            if verdict == "unsupported" {
+            if matches!(verdict, "unsupported" | "inconclusive") {
                 3.into()
             } else {
                 2.into()

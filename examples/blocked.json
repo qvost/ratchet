@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "stream": "jobs",
+  "old": {
+    "label": "v1",
+    "unknown": "reject",
+    "fields": {"status": {"type": "string", "accept": ["queued"]}}
+  },
+  "new": {
+    "label": "v2",
+    "unknown": "reject",
+    "fields": {"status": {"type": "string", "accept": ["queued", "paused"]}}
+  },
+  "processes": [
+    {"name": "scheduler", "access": ["write"]},
+    {"name": "worker", "access": ["read"], "after": ["scheduler"]}
+  ],
+  "retained": []
+}

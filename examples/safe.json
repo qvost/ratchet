@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "stream": "orders",
+  "old": {
+    "label": "stable",
+    "unknown": "preserve",
+    "fields": {"id": {"type": "integer", "emit": [1, 2]}}
+  },
+  "new": {
+    "label": "candidate",
+    "unknown": "preserve",
+    "fields": {
+      "id": {"type": "integer", "emit": [1, 2]},
+      "express": {"type": "boolean", "optional": true, "write": "maybe", "emit": [true, false]}
+    }
+  },
+  "processes": [
+    {"name": "checkout", "access": ["write"], "after": ["billing"]},
+    {"name": "billing", "access": ["read"]},
+    {"name": "fulfillment", "access": ["rewrite"]}
+  ],
+  "retained": [{"id": 3}]
+}

@@ -94,6 +94,11 @@ impl Field {
             )));
         }
         for values in [&self.accept, &self.emit].into_iter().flatten() {
+            if values.len() > 1024 {
+                return Err(Problem::unsupported(format!(
+                    "{name} supports up to 1024 values per list"
+                )));
+            }
             if values.is_empty() || values.iter().collect::<BTreeSet<_>>().len() != values.len() {
                 return Err(Problem::invalid(format!(
                     "{name} needs nonempty lists of unique values"
@@ -209,6 +214,11 @@ impl Manifest {
                 identifier(key)?;
                 field.validate(&format!("{}.{}", schema.label, key))?;
             }
+        }
+        if self.retained.iter().any(|record| record.len() > 128) {
+            return Err(Problem::unsupported(
+                "retained records support up to 128 fields",
+            ));
         }
         if self.processes.is_empty() {
             return Err(Problem::invalid("at least one process is required"));

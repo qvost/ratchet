@@ -17,6 +17,13 @@ impl Problem {
         }
     }
 
+    pub fn inconclusive(message: impl Into<String>) -> Self {
+        Self {
+            verdict: "inconclusive",
+            message: message.into(),
+        }
+    }
+
     pub fn unsupported(message: impl Into<String>) -> Self {
         Self {
             verdict: "unsupported",
