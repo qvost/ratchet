@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "stream": "snapshots",
+  "old": {
+    "label": "1.4",
+    "unknown": "drop",
+    "fields": {
+      "format": {"type": "integer", "accept": [1]},
+      "sensor": {"type": "string", "emit": ["hall"]}
+    }
+  },
+  "new": {
+    "label": "1.5",
+    "unknown": "preserve",
+    "fields": {
+      "format": {"type": "integer", "accept": [1]},
+      "sensor": {"type": "string", "emit": ["hall"]},
+      "battery": {"type": "integer", "optional": true, "emit": [73]},
+      "wakeups": {"type": "integer", "optional": true, "emit": [4]}
+    }
+  },
+  "processes": [
+    {"name": "collector", "access": ["write"]},
+    {"name": "compactor", "access": ["rewrite"]},
+    {"name": "dashboard", "access": ["read"]}
+  ],
+  "retained": [{"format": 1, "sensor": "roof"}]
+}
