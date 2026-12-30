@@ -2,7 +2,19 @@
 
 Check which process to upgrade first and whether you can still roll back after a new write. Ratchet looks for decode failures and silent field loss on rewrite.
 
-Build with stable Rust and Cargo. The examples contain synthetic sensor data.
+## Install and run the demo
+
+Use stable Rust and Cargo. Python 3 runs the generated tests. The CLI itself needs no Python runtime.
+
+```sh
+git clone https://github.com/qvost/ratchet.git
+cd ratchet
+cargo install --locked --path .
+ratchet --help
+./examples/demo.sh
+```
+
+The demo checks three synthetic deployments and runs the generated serializers. To try individual commands without installing the binary, run these commands from the checkout.
 
 ```sh
 cargo build --locked
